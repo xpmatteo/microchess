@@ -2,7 +2,7 @@
 // ABOUTME: Tracks current turn, board state, move history, and check/checkmate detection
 
 import { INITIAL_POSITION } from './pieces.js';
-import { isValidMove, getPossibleMoves } from './moves.js';
+import { isValidMove, getPossibleMoves, isSquareAttacked } from './moves.js';
 import { GAME_STATUS, COLORS, BOARD_RANKS, BOARD_FILES } from './constants.js';
 
 export class GameState {
@@ -174,22 +174,8 @@ export class GameState {
         if (!kingPos) {
             return false;
         }
-
         const oppositeColor = color === COLORS.WHITE ? COLORS.BLACK : COLORS.WHITE;
-
-        // Check if any opponent piece can attack the king
-        for (let rank = 0; rank < BOARD_RANKS; rank++) {
-            for (let file = 0; file < BOARD_FILES; file++) {
-                const piece = this.board[rank][file];
-                if (piece && piece.color === oppositeColor) {
-                    if (isValidMove(this.board, { rank, file }, kingPos, piece.piece, piece.color)) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
+        return isSquareAttacked(this.board, kingPos, oppositeColor);
     }
 
     /**
@@ -332,12 +318,18 @@ export class GameState {
             
             const tempGameState = new GameState(tempBoard);
             if (!tempGameState.isKingInCheck(this.currentTurn)) {
-                validMoves.push({
+                const moveObject = {
                     fromRank: rank,
                     fromFile: file,
                     toRank: move.rank,
                     toFile: move.file
-                });
+                };
+
+                if (this.isPawnPromotion(moveObject)) {
+                    moveObject.promotion = 'Q';
+                }
+
+                validMoves.push(moveObject);
             }
         }
 

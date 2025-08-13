@@ -33,7 +33,22 @@ export function isPathClear(board, from, to) {
  * Check if a square is attacked by the opposing color
  */
 export function isSquareAttacked(board, square, attackingColor) {
-    // For now, just return false - will implement later when needed for check detection
+    for (let rank = 0; rank < BOARD_RANKS; rank++) {
+        for (let file = 0; file < BOARD_FILES; file++) {
+            const piece = board[rank][file];
+            if (piece && piece.color === attackingColor) {
+                // For pawn attacks, we need to check the special pawn capture move
+                if (piece.piece === 'P') {
+                    const rankDirection = attackingColor === 'white' ? 1 : -1;
+                    if (square.rank - rank === rankDirection && Math.abs(square.file - file) === 1) {
+                        return true;
+                    }
+                } else if (isValidMove(board, { rank, file }, square, piece.piece, attackingColor)) {
+                    return true;
+                }
+            }
+        }
+    }
     return false;
 }
 

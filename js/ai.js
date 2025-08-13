@@ -16,6 +16,49 @@ export const PIECE_VALUES = {
 };
 
 /**
+ * Piece-Square Tables for positional evaluation
+ * These tables are for white. For black, the ranks are reversed.
+ * The board is 4 files x 5 ranks.
+ */
+const pieceSquareTables = {
+    P: [ // Pawn
+        [0.0, 0.0, 0.0, 0.0],
+        [0.5, 1.0, 1.0, 0.5],
+        [1.0, 1.5, 1.5, 1.0],
+        [2.0, 2.5, 2.5, 2.0],
+        [3.0, 3.5, 3.5, 3.0]
+    ],
+    N: [ // Knight
+        [-0.5, -0.2, -0.2, -0.5],
+        [-0.2, 0.0, 0.0, -0.2],
+        [-0.2, 0.5, 0.5, -0.2],
+        [-0.2, 0.0, 0.0, -0.2],
+        [-0.5, -0.2, -0.2, -0.5]
+    ],
+    B: [ // Bishop
+        [-0.1, -0.05, -0.05, -0.1],
+        [-0.05, 0.0, 0.0, -0.05],
+        [-0.05, 0.1, 0.1, -0.05],
+        [-0.05, 0.0, 0.0, -0.05],
+        [-0.1, -0.05, -0.05, -0.1]
+    ],
+    R: [ // Rook
+        [0.0, 0.0, 0.0, 0.0],
+        [0.05, 0.1, 0.1, 0.05],
+        [-0.05, 0.0, 0.0, -0.05],
+        [-0.05, 0.0, 0.0, -0.05],
+        [0.0, 0.0, 0.0, 0.0]
+    ],
+    K: [ // King
+        [ -3.0, -4.0, -4.0, -3.0],
+        [ -3.0, -4.0, -4.0, -3.0],
+        [ -1.0, -2.0, -2.0, -1.0],
+        [ -1.0, -2.0, -2.0, -1.0],
+        [  2.0,  0.0,  0.0,  2.0]
+    ]
+};
+
+/**
  * Count material value for a given color
  */
 export function countMaterial(board, color) {
@@ -34,66 +77,36 @@ export function countMaterial(board, color) {
 }
 
 /**
- * Evaluate pawn structure for advancement bonuses
+ * Evaluate the position based on piece-square tables
  */
-export function evaluatePawnStructure(board, color) {
-    let pawnScore = 0;
-    
+function evaluatePositional(board, color) {
+    let positionalScore = 0;
     for (let rank = 0; rank < BOARD_RANKS; rank++) {
         for (let file = 0; file < BOARD_FILES; file++) {
             const piece = board[rank][file];
-            if (piece && piece.color === color && piece.piece === 'P') {
-                // Calculate advancement bonus based on how far the pawn has moved
-                if (color === 'white') {
-                    // White pawns start on rank 1, advancement = rank - 1
-                    const advancement = rank - 1;
-                    if (advancement > 0) {
-                        pawnScore += advancement * 0.1; // Bonus for advanced pawns
-                    }
-                } else {
-                    // Black pawns start on rank 3, advancement = 3 - rank
-                    const advancement = 3 - rank;
-                    if (advancement > 0) {
-                        pawnScore += advancement * 0.1; // Bonus for advanced pawns
+            if (piece && piece.color === color) {
+                const pieceType = piece.piece;
+                if (pieceSquareTables[pieceType]) {
+                    if (color === 'white') {
+                        positionalScore += pieceSquareTables[pieceType][rank][file];
+                    } else {
+                        // For black, reverse the rank
+                        positionalScore += pieceSquareTables[pieceType][BOARD_RANKS - 1 - rank][file];
                     }
                 }
             }
         }
     }
-    
-    return pawnScore;
+    return positionalScore * 0.1; // Scale the positional bonus
 }
 
-/**
- * Evaluate king safety (penalty for exposed king)
- */
-export function evaluateKingSafety(board, color) {
-    // Find the king
-    for (let rank = 0; rank < BOARD_RANKS; rank++) {
-        for (let file = 0; file < BOARD_FILES; file++) {
-            const piece = board[rank][file];
-            if (piece && piece.color === color && piece.piece === 'K') {
-                // Penalty for being in the center (exposed)
-                // Center squares are around (2,1) and (2,2) for 4x5 board
-                const centerDistance = Math.abs(rank - 2) + Math.abs(file - 1.5);
-                
-                if (centerDistance < 2) {
-                    return -0.5; // Penalty for exposed king
-                } else {
-                    return 0; // Safe king position
-                }
-            }
-        }
-    }
-    
-    return 0; // No king found (shouldn't happen in normal game)
-}
 
 /**
  * Evaluate a position from the perspective of the given color
  * Returns positive values for advantage, negative for disadvantage
  */
-export function evaluatePosition(board, color) {
+export function evaluatePosition(gameState, color) {
+    const board = gameState.getBoard();
     const opponentColor = color === 'white' ? 'black' : 'white';
     
     // Material difference (most important factor)
@@ -101,43 +114,18 @@ export function evaluatePosition(board, color) {
     const opponentMaterial = countMaterial(board, opponentColor);
     const materialDifference = ourMaterial - opponentMaterial;
     
-    // Positional factors
-    const ourPawnStructure = evaluatePawnStructure(board, color);
-    const opponentPawnStructure = evaluatePawnStructure(board, opponentColor);
-    const pawnStructureDifference = ourPawnStructure - opponentPawnStructure;
-    
-    const ourKingSafety = evaluateKingSafety(board, color);
-    const opponentKingSafety = evaluateKingSafety(board, opponentColor);
-    const kingSafetyDifference = ourKingSafety - opponentKingSafety;
-    
-    // Center control bonus (simple implementation)
-    const centerControlBonus = evaluateCenterControl(board, color);
+    // Positional score from piece-square tables
+    const ourPositionalScore = evaluatePositional(board, color);
+    const opponentPositionalScore = evaluatePositional(board, opponentColor);
+    const positionalDifference = ourPositionalScore - opponentPositionalScore;
+
+    // Mobility (number of legal moves)
+    const ourMobility = getAllLegalMoves(gameState, color).length;
+    const opponentMobility = getAllLegalMoves(gameState, opponentColor).length;
+    const mobilityDifference = 0.1 * (ourMobility - opponentMobility);
     
     // Combine all factors
-    return materialDifference + pawnStructureDifference + kingSafetyDifference + centerControlBonus;
-}
-
-/**
- * Evaluate center control for the given color
- */
-function evaluateCenterControl(board, color) {
-    let centerControl = 0;
-    
-    // Check if pieces are controlling central squares
-    for (let rank = 0; rank < BOARD_RANKS; rank++) {
-        for (let file = 0; file < BOARD_FILES; file++) {
-            const piece = board[rank][file];
-            if (piece && piece.color === color) {
-                // Bonus for pieces in or near center
-                const centerDistance = Math.abs(rank - 2) + Math.abs(file - 1.5);
-                if (centerDistance <= 2) {
-                    centerControl += 0.1; // Small bonus for center control
-                }
-            }
-        }
-    }
-    
-    return centerControl;
+    return materialDifference + positionalDifference + mobilityDifference;
 }
 
 /**
@@ -212,7 +200,7 @@ export function minimax(gameState, depth, alpha, beta, maximizingPlayer) {
     if (depth === 0) {
         // Evaluate from the perspective of the maximizing player
         const evalColor = maximizingPlayer ? COLORS.WHITE : COLORS.BLACK;
-        return evaluatePosition(gameState.getBoard(), evalColor);
+        return evaluatePosition(gameState, evalColor);
     }
     
     const moves = getAllLegalMoves(gameState, currentColor);
@@ -249,7 +237,7 @@ export function minimax(gameState, depth, alpha, beta, maximizingPlayer) {
         }
         
         return maxEval;
-    } else {
+    } else { // Minimizing player
         let minEval = Infinity;
         
         for (const move of orderedMoves) {
@@ -282,36 +270,59 @@ export function minimax(gameState, depth, alpha, beta, maximizingPlayer) {
  * @param {number} depth - Search depth
  * @returns {Object|null} - Best move or null if no moves available
  */
-export function getBestMove(gameState, depth) {
+export function getBestMove(gameState, depth, enableLogging = false) {
     const currentColor = gameState.getCurrentTurn();
     const moves = getAllLegalMoves(gameState, currentColor);
-    
+
     if (moves.length === 0) {
         return null;
     }
-    
-    // Order moves for better pruning
+
     const orderedMoves = orderMoves(gameState, moves);
-    
     let bestMove = null;
-    let bestEval = -Infinity;
-    
+    let bestEval;
+
+    // Check for immediate checkmate
     for (const move of orderedMoves) {
-        // Make move
         const success = gameState.executeMove(move);
         if (!success) continue;
-        
-        // Evaluate position (from opponent's perspective, so negate)
-        const eval_ = -minimax(gameState, depth - 1, -Infinity, Infinity, false);
-        
-        // Undo move
+        if (gameState.getGameStatus() === 'checkmate') {
+            gameState.undoLastMove();
+            return move; // Immediate return on finding a checkmate
+        }
         gameState.undoLastMove();
-        
-        if (eval_ > bestEval) {
-            bestEval = eval_;
-            bestMove = move;
+    }
+
+    if (currentColor === 'white') { // Maximizing player
+        bestEval = -Infinity;
+        for (const move of orderedMoves) {
+            const success = gameState.executeMove(move);
+            if (!success) continue;
+
+            const eval_ = minimax(gameState, depth - 1, -Infinity, Infinity, false);
+            if (enableLogging) console.log(`White Move: ${JSON.stringify(move)}, Eval: ${eval_}`);
+            gameState.undoLastMove();
+
+            if (eval_ > bestEval) {
+                bestEval = eval_;
+                bestMove = move;
+            }
+        }
+    } else { // Minimizing player
+        bestEval = Infinity;
+        for (const move of orderedMoves) {
+            const success = gameState.executeMove(move);
+            if (!success) continue;
+
+            const eval_ = minimax(gameState, depth - 1, -Infinity, Infinity, true);
+            gameState.undoLastMove();
+
+            if (eval_ < bestEval) {
+                bestEval = eval_;
+                bestMove = move;
+            }
         }
     }
-    
+
     return bestMove;
 }
